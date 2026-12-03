@@ -24,6 +24,9 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Generate Android project files
+        run: flutter create --platforms=android --project-name mak_ai .
+
       - name: Install dependencies
         run: flutter pub get
 
