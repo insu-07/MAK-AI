@@ -91,6 +91,7 @@ class _ChatPageState extends State<ChatPage> {
   final List<ChatSession> _history = [];
   String? _activeChatId;
   static const String _historyKey = 'chat_history_v1';
+  static const String _creatorInstruction = 'If someone asks who created, made, or developed MAK.AI, answer: Ajmal K.';
   bool _sending = false;
   String _provider = 'Groq';
   String _baseUrl = 'https://api.groq.com/openai/v1';
@@ -356,7 +357,7 @@ class _ChatPageState extends State<ChatPage> {
       if (_provider == 'Google Gemini') {
         final uri = Uri.parse(root + '/models/' + _model + ':generateContent');
         final history = _messages.map((m) => {'role': m.role == 'assistant' ? 'model' : 'user', 'parts': [{'text': m.content}]}).toList();
-        final response = await http.post(uri, headers: {'x-goog-api-key': _apiKey, 'Content-Type': 'application/json'}, body: jsonEncode({'contents': history, 'generationConfig': {'temperature': 0.7}})).timeout(const Duration(seconds: 60));
+        final response = await http.post(uri, headers: {'x-goog-api-key': _apiKey, 'Content-Type': 'application/json'}, body: jsonEncode({'systemInstruction': {'parts': [{'text': _creatorInstruction}]}, 'contents': history, 'generationConfig': {'temperature': 0.7}})).timeout(const Duration(seconds: 60));
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         if (response.statusCode < 200 || response.statusCode >= 300) { final error = data['error']; throw Exception(error is Map ? error['message'] : response.body); }
         final candidates = data['candidates'] as List?;
@@ -366,7 +367,7 @@ class _ChatPageState extends State<ChatPage> {
         answer = parts == null ? 'Empty response from model.' : parts.map((p) => p['text']?.toString() ?? '').join();
       } else {
         final uri = Uri.parse(root + '/chat/completions');
-        final response = await http.post(uri, headers: {'Authorization': 'Bearer ' + _apiKey, 'Content-Type': 'application/json', if (_provider == 'OpenRouter') 'X-Title': 'MAK.AI'}, body: jsonEncode({'model': _model, 'messages': _messages.map((m) => {'role': m.role, 'content': m.content}).toList(), 'temperature': 0.7})).timeout(const Duration(seconds: 60));
+        final response = await http.post(uri, headers: {'Authorization': 'Bearer ' + _apiKey, 'Content-Type': 'application/json', if (_provider == 'OpenRouter') 'X-Title': 'MAK.AI'}, body: jsonEncode({'model': _model, 'messages': [{'role': 'system', 'content': _creatorInstruction}, ..._messages.map((m) => {'role': m.role, 'content': m.content})], 'temperature': 0.7})).timeout(const Duration(seconds: 60));
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         if (response.statusCode < 200 || response.statusCode >= 300) { final error = data['error']; throw Exception(error is Map ? error['message'] : response.body); }
         final choices = data['choices'] as List?;
