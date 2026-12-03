@@ -134,7 +134,50 @@ class _ChatPageState extends State<ChatPage> {
                 style: TextStyle(color: Colors.white70),
               ),
               const SizedBox(height: 16),
-              _field(provider, 'Provider (Groq / OpenRouter / Custom)'),
+              StatefulBuilder(
+                builder: (context, setSheetState) =>
+                    DropdownButtonFormField<String>(
+                  value: provider.text,
+                  decoration: InputDecoration(
+                    labelText: 'API Provider',
+                    filled: true,
+                    fillColor: const Color(0xFF292A3A),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Groq', child: Text('Groq')),
+                    DropdownMenuItem(
+                        value: 'Google Gemini', child: Text('Google Gemini')),
+                    DropdownMenuItem(
+                        value: 'OpenRouter', child: Text('OpenRouter')),
+                    DropdownMenuItem(value: 'Custom', child: Text('Custom API')),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    provider.text = value;
+                    switch (value) {
+                      case 'Groq':
+                        baseUrl.text = 'https://api.groq.com/openai/v1';
+                        model.text = 'llama-3.3-70b-versatile';
+                        break;
+                      case 'Google Gemini':
+                        baseUrl.text = 'https://generativelanguage.googleapis.com/v1beta';
+                        model.text = 'gemini-2.5-flash';
+                        break;
+                      case 'OpenRouter':
+                        baseUrl.text = 'https://openrouter.ai/api/v1';
+                        model.text = 'openrouter/free';
+                        break;
+                      case 'Custom':
+                        baseUrl.text = '';
+                        model.text = '';
+                        break;
+                    }
+                    setSheetState(() {});
+                  },
+                ),
+              ),
               _field(baseUrl, 'Base URL'),
               _field(model, 'Model name'),
               _field(apiKey, 'API key', secret: true),
@@ -196,34 +239,253 @@ class _ChatPageState extends State<ChatPage> {
     _jumpToBottom();
 
     try {
-      final endpoint = Uri.parse(
-        '${_baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/completions',
-      );
-      final response = await http.post(
-        endpoint,
-        headers: {
-          'Authorization': 'Bearer $_apiKey',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': _model,
-          'messages': _messages
-              .map((m) => {'role': m.role, 'content': m.content})
-              .toList(),
-          'temperature': 0.7,
-        }),
-      ).timeout(const Duration(seconds: 60));
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final error = data['error'];
-        throw Exception(error is Map ? error['message'] : response.body);
+      late final http.Response response;
+      late final String answer;
+      final root = _baseUrl.replaceFirst(RegExp(r'/+
+      if (!mounted) return;
+      setState(() => _messages.add(ChatMessage('assistant', answer)));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _messages.add(
+            ChatMessage('assistant', 'Request failed: ${e.toString()}'),
+          ));
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+        _jumpToBottom();
       }
-      final choices = data['choices'] as List?;
-      final answer = choices != null && choices.isNotEmpty
-          ? choices.first['message']['content']?.toString() ??
-              'The model returned an empty response.'
-          : 'The model returned an empty response.';
+    }
+  }
+
+  void _jumpToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _newChat() {
+    setState(() => _messages.clear());
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.auto_awesome, color: Color(0xFFA99EFF)),
+            SizedBox(width: 9),
+            Text('MAK.AI', style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'New chat',
+            onPressed: _newChat,
+            icon: const Icon(Icons.add_comment_outlined),
+          ),
+          IconButton(
+            tooltip: 'API settings',
+            onPressed: _openSettings,
+            icon: const Icon(Icons.tune),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Text(
+              '$_provider • $_model',
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            child: _messages.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.auto_awesome,
+                            size: 54, color: Color(0xFFA99EFF)),
+                        const SizedBox(height: 16),
+                        const Text('What can I help you with?',
+                            style: TextStyle(
+                                fontSize: 20, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 8),
+                        const Text('Connect an API and start chatting.',
+                            style: TextStyle(color: Colors.white54)),
+                        const SizedBox(height: 18),
+                        OutlinedButton.icon(
+                          onPressed: _openSettings,
+                          icon: const Icon(Icons.key),
+                          label: const Text('Connect API'),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _messages.length + (_sending ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index == _messages.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text('MAK.AI is thinking…',
+                                style: TextStyle(color: Colors.white54)),
+                          ),
+                        );
+                      }
+                      final message = _messages[index];
+                      final isUser = message.role == 'user';
+                      return Align(
+                        alignment: isUser
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 330),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isUser
+                                ? const Color(0xFF6657D9)
+                                : const Color(0xFF242536),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: SelectableText(message.content),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      minLines: 1,
+                      maxLines: 5,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendMessage(),
+                      decoration: InputDecoration(
+                        hintText: 'Message MAK.AI…',
+                        filled: true,
+                        fillColor: const Color(0xFF242536),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _sending ? null : _sendMessage,
+                    icon: const Icon(Icons.arrow_upward),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+), '');
+
+      if (_provider == 'Google Gemini') {
+        final endpoint = Uri.parse(
+          '$root/models/$_model:generateContent',
+        );
+        final history = _messages.where((m) => m.role != 'system').map((m) {
+          return {
+            'role': m.role == 'assistant' ? 'model' : 'user',
+            'parts': [{'text': m.content}],
+          };
+        }).toList();
+        response = await http.post(
+          endpoint,
+          headers: {
+            'x-goog-api-key': _apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'contents': history,
+            'generationConfig': {'temperature': 0.7},
+          }),
+        ).timeout(const Duration(seconds: 60));
+
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          final error = data['error'];
+          throw Exception(error is Map ? error['message'] : response.body);
+        }
+        final candidates = data['candidates'] as List?;
+        final parts = candidates != null && candidates.isNotEmpty
+            ? candidates.first['content']?['parts'] as List?
+            : null;
+        answer = parts
+                ?.map((part) => part['text']?.toString() ?? '')
+                .join()
+                .trim()
+                .isNotEmpty == true
+            ? parts!.map((part) => part['text']?.toString() ?? '').join()
+            : 'The model returned an empty response.';
+      } else {
+        final endpoint = Uri.parse('$root/chat/completions');
+        response = await http.post(
+          endpoint,
+          headers: {
+            'Authorization': 'Bearer $_apiKey',
+            'Content-Type': 'application/json',
+            if (_provider == 'OpenRouter') 'X-Title': 'MAK.AI',
+          },
+          body: jsonEncode({
+            'model': _model,
+            'messages': _messages
+                .map((m) => {'role': m.role, 'content': m.content})
+                .toList(),
+            'temperature': 0.7,
+          }),
+        ).timeout(const Duration(seconds: 60));
+
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          final error = data['error'];
+          throw Exception(error is Map ? error['message'] : response.body);
+        }
+        final choices = data['choices'] as List?;
+        answer = choices != null && choices.isNotEmpty
+            ? choices.first['message']['content']?.toString() ??
+                'The model returned an empty response.'
+            : 'The model returned an empty response.';
+      }
       if (!mounted) return;
       setState(() => _messages.add(ChatMessage('assistant', answer)));
     } catch (e) {
