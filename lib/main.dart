@@ -38,6 +38,30 @@ class ChatMessage {
   final String content;
 }
 
+class ChatSession {
+  ChatSession({required this.id, required this.title, required this.updatedAt, required this.messages});
+
+  final String id;
+  String title;
+  int updatedAt;
+  List<ChatMessage> messages;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'updatedAt': updatedAt,
+    'messages': messages.map((m) => {'role': m.role, 'content': m.content}).toList(),
+  };
+
+  factory ChatSession.fromJson(Map<String, dynamic> json) => ChatSession(
+    id: json['id']?.toString() ?? DateTime.now().microsecondsSinceEpoch.toString(),
+    title: json['title']?.toString() ?? 'New chat',
+    updatedAt: json['updatedAt'] is int ? json['updatedAt'] as int : 0,
+    messages: (json['messages'] as List? ?? []).whereType<Map>().map((m) =>
+      ChatMessage(m['role']?.toString() ?? 'user', m['content']?.toString() ?? '')).toList(),
+  );
+}
+
 class ApiConfig {
   const ApiConfig({
     required this.provider,
@@ -64,6 +88,9 @@ class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final List<ChatMessage> _messages = [];
+  final List<ChatSession> _history = [];
+  String? _activeChatId;
+  static const String _historyKey = 'chat_history_v1';
   bool _sending = false;
   String _provider = 'Groq';
   String _baseUrl = 'https://api.groq.com/openai/v1';
@@ -74,6 +101,118 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _loadSettings();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_historyKey);
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw) as List;
+      final chats = decoded.whereType<Map>().map((m) =>
+        ChatSession.fromJson(Map<String, dynamic>.from(m))).toList();
+      chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      if (!mounted) return;
+      setState(() => _history
+        ..clear()
+        ..addAll(chats));
+    } catch (_) {
+      // Ignore damaged history data rather than preventing the app from opening.
+    }
+  }
+
+  Future<void> _saveHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_historyKey, jsonEncode(_history.map((c) => c.toJson()).toList()));
+  }
+
+  Future<void> _persistCurrentChat() async {
+    if (_messages.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = _activeChatId ?? now.toString();
+    _activeChatId = id;
+    final existing = _history.indexWhere((c) => c.id == id);
+    final firstUserMessage = _messages.firstWhere(
+      (m) => m.role == 'user',
+      orElse: () => ChatMessage('user', 'New chat'),
+    ).content;
+    final title = firstUserMessage.trim().replaceAll(RegExp(r'\\s+'), ' ');
+    final chat = ChatSession(
+      id: id,
+      title: title.length > 36 ? '${title.substring(0, 36)}…' : title,
+      updatedAt: now,
+      messages: _messages.map((m) => ChatMessage(m.role, m.content)).toList(),
+    );
+    if (existing >= 0) {
+      _history[existing] = chat;
+    } else {
+      _history.insert(0, chat);
+    }
+    _history.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    if (mounted) setState(() {});
+    await _saveHistory();
+  }
+
+  void _openChat(ChatSession chat) {
+    setState(() {
+      _activeChatId = chat.id;
+      _messages
+        ..clear()
+        ..addAll(chat.messages.map((m) => ChatMessage(m.role, m.content)));
+    });
+    Navigator.pop(context);
+    _jumpToBottom();
+  }
+
+  void _newChat() {
+    setState(() {
+      _activeChatId = null;
+      _messages.clear();
+    });
+    Navigator.maybePop(context);
+  }
+
+  Future<void> _renameChat(ChatSession chat) async {
+    final controller = TextEditingController(text: chat.title);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Rename chat'),
+        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(hintText: 'Chat name')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+    setState(() => chat.title = name);
+    await _saveHistory();
+  }
+
+  Future<void> _deleteChat(ChatSession chat) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete chat?'),
+        content: Text('Delete "${chat.title}" from this device?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() {
+      _history.removeWhere((c) => c.id == chat.id);
+      if (_activeChatId == chat.id) {
+        _activeChatId = null;
+        _messages.clear();
+      }
+    });
+    await _saveHistory();
   }
 
   Future<void> _loadSettings() async {
@@ -209,6 +348,7 @@ class _ChatPageState extends State<ChatPage> {
     if (text.isEmpty || _sending) return;
     if (_apiKey.isEmpty) { _openSettings(); return; }
     setState(() { _messages.add(ChatMessage('user', text)); _input.clear(); _sending = true; });
+    await _persistCurrentChat();
     _jumpToBottom();
     try {
       final root = _baseUrl.replaceFirst(RegExp(r'/+$'), '');
@@ -234,9 +374,11 @@ class _ChatPageState extends State<ChatPage> {
       }
       if (!mounted) return;
       setState(() => _messages.add(ChatMessage('assistant', answer)));
+      await _persistCurrentChat();
     } catch (e) {
       if (!mounted) return;
       setState(() => _messages.add(ChatMessage('assistant', 'Request failed: ' + e.toString())));
+      await _persistCurrentChat();
     } finally {
       if (mounted) { setState(() => _sending = false); _jumpToBottom(); }
     }
@@ -253,10 +395,6 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  void _newChat() {
-    setState(() => _messages.clear());
-  }
-
   @override
   void dispose() {
     _input.dispose();
@@ -267,7 +405,61 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: Drawer(
+        backgroundColor: const Color(0xFF1B1C29),
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(18, 18, 18, 12),
+                child: Text('Chat History', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: FilledButton.icon(
+                  onPressed: _newChat,
+                  icon: const Icon(Icons.add),
+                  label: const Text('New chat'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: _history.isEmpty
+                  ? const Center(child: Text('No saved chats yet', style: TextStyle(color: Colors.white54)))
+                  : ListView.builder(
+                      itemCount: _history.length,
+                      itemBuilder: (context, index) {
+                        final chat = _history[index];
+                        return ListTile(
+                          selected: chat.id == _activeChatId,
+                          leading: const Icon(Icons.chat_bubble_outline, size: 20),
+                          title: Text(chat.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => _openChat(chat),
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (value) {
+                              if (value == 'rename') _renameChat(chat);
+                              if (value == 'delete') _deleteChat(chat);
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'rename', child: Text('Rename')),
+                              PopupMenuItem(value: 'delete', child: Text('Delete')),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
+        leading: Builder(builder: (context) => IconButton(
+          tooltip: 'Chat history',
+          icon: const Icon(Icons.menu),
+          onPressed: () => Scaffold.of(context).openDrawer(),
+        )),
         title: const Row(
           children: [
             Icon(Icons.auto_awesome, color: Color(0xFFA99EFF)),
