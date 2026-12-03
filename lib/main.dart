@@ -79,12 +79,19 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     final key = await _secure.read(key: 'api_key') ?? '';
+    final savedProvider = prefs.getString('provider') ?? 'Groq';
+    var savedModel = prefs.getString('model') ?? 'llama-3.3-70b-versatile';
+    // Migrate users who previously saved the retired Gemini model.
+    if (savedProvider == 'Google Gemini' && savedModel == 'gemini-2.5-flash') {
+      savedModel = 'gemini-3.5-flash-lite';
+      await prefs.setString('model', savedModel);
+    }
     if (!mounted) return;
     setState(() {
-      _provider = prefs.getString('provider') ?? 'Groq';
+      _provider = savedProvider;
       _baseUrl = prefs.getString('base_url') ??
           'https://api.groq.com/openai/v1';
-      _model = prefs.getString('model') ?? 'llama-3.3-70b-versatile';
+      _model = savedModel;
       _apiKey = key;
     });
   }
@@ -147,7 +154,7 @@ class _ChatPageState extends State<ChatPage> {
                   if (value == null) return;
                   provider.text = value;
                   if (value == 'Groq') { baseUrl.text = 'https://api.groq.com/openai/v1'; model.text = 'llama-3.3-70b-versatile'; }
-                  else if (value == 'Google Gemini') { baseUrl.text = 'https://generativelanguage.googleapis.com/v1beta'; model.text = 'gemini-2.5-flash'; }
+                  else if (value == 'Google Gemini') { baseUrl.text = 'https://generativelanguage.googleapis.com/v1beta'; model.text = 'gemini-3.5-flash-lite'; }
                   else if (value == 'OpenRouter') { baseUrl.text = 'https://openrouter.ai/api/v1'; model.text = 'openrouter/free'; }
                   else { baseUrl.clear(); model.clear(); }
                 },
