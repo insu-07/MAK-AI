@@ -213,7 +213,9 @@ class _ChatPageState extends State<ChatPage> {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         if (response.statusCode < 200 || response.statusCode >= 300) { final error = data['error']; throw Exception(error is Map ? error['message'] : response.body); }
         final candidates = data['candidates'] as List?;
-        final parts = candidates != null && candidates.isNotEmpty ? candidates.first['content']?['parts'] as List? : null;
+        final candidate = candidates != null && candidates.isNotEmpty ? candidates.first : null;
+        final content = candidate is Map ? candidate['content'] : null;
+        final parts = content is Map ? content['parts'] as List? : null;
         answer = parts == null ? 'Empty response from model.' : parts.map((p) => p['text']?.toString() ?? '').join();
       } else {
         final uri = Uri.parse(root + '/chat/completions');
