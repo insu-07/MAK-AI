@@ -137,7 +137,7 @@ class _ChatPageState extends State<ChatPage> {
       (m) => m.role == 'user',
       orElse: () => ChatMessage('user', 'New chat'),
     ).content;
-    final title = firstUserMessage.trim().replaceAll(RegExp(r'\\s+'), ' ');
+    final title = firstUserMessage.trim().replaceAll(RegExp(r'\s+'), ' ');
     final chat = ChatSession(
       id: id,
       title: title.length > 36 ? '${title.substring(0, 36)}…' : title,
