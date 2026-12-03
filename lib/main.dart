@@ -349,9 +349,57 @@ Do not claim another person or organization created MAK.AI. If asked who created
     );
   }
 
+  bool _isCreatorQuestion(String input) {
+    final q = input.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\\u0D00-\\u0D7F]+'), ' ').trim();
+
+    final creatorTerms = <String>[
+      'who made', 'who created', 'who built', 'who developed',
+      'who programmed', 'who owns', 'who founded', 'who is behind',
+      'your creator', 'your developer', 'your founder', 'your owner',
+      'made by whom', 'created by whom', 'developer of',
+      'ആരാണ് ഉണ്ടാക്കിയത്', 'ആരാണ് നിർമ്മിച്ചത്', 'ആരാണ് നിര്‍മ്മിച്ചത്',
+      'ആരാണ് സൃഷ്ടിച്ചത്', 'ആരാണ് വികസിപ്പിച്ചത്', 'ആരാണ് പ്രോഗ്രാം ചെയ്തത്',
+      'ആരാണ് ഡെവലപ്പ് ചെയ്തത്', 'ആരുടേതാണ്', 'ആരുടെയാണ്',
+      'ഉണ്ടാക്കിയതാര്', 'നിർമ്മിച്ചതാര്', 'നിര്‍മ്മിച്ചതാര്',
+      'സൃഷ്ടിച്ചതാര്', 'വികസിപ്പിച്ചതാര്', 'ഡെവലപ്പർ ആരാണ്',
+      'ആരാണ് ഇതിന് പിന്നിൽ', 'ആരാണ് ഇതിന്റെ പിന്നിൽ',
+    ];
+    final subjectTerms = <String>[
+      'mak.ai', 'mak ai', 'makai', 'this app', 'the app', 'this ai',
+      'the ai', 'you', 'yourself', 'your', 'നീ', 'നിങ്ങൾ', 'നിന്നെ',
+      'നിങ്ങളെ', 'ഈ ആപ്പ്', 'ഈ അപ്ലിക്കേഷൻ', 'ഈ ai', 'ഈ എഐ',
+      'ഇത്', 'ഇതിന്റെ', 'നിന്റെ', 'നിങ്ങളുടെ',
+    ];
+
+    final hasCreatorTerm = creatorTerms.any((term) => q.contains(term));
+    final hasSubject = subjectTerms.any((term) => q.contains(term));
+    // Questions explicitly asking who made/developed something are also
+    // recognized when the app name is included.
+    final asksWho = q.contains('who') || q.contains('ആരാണ്') ||
+        q.contains('ആരുടേ') || q.contains('ആര്');
+    final mentionsMak = q.contains('mak.ai') || q.contains('mak ai') ||
+        q.contains('makai');
+    return (hasCreatorTerm && (hasSubject || mentionsMak)) ||
+        (asksWho && mentionsMak && (q.contains('made') ||
+            q.contains('created') || q.contains('built') ||
+            q.contains('developed') || q.contains('ഉണ്ടാക്കി') ||
+            q.contains('നിർമ്മി') || q.contains('സൃഷ്ടി') ||
+            q.contains('വികസിപ്പി')));
+  }
+
   Future<void> _sendMessage() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
+    if (_isCreatorQuestion(text)) {
+      setState(() {
+        _messages.add(ChatMessage('user', text));
+        _input.clear();
+        _messages.add(ChatMessage('assistant', 'Ajmal K'));
+      });
+      await _persistCurrentChat();
+      _jumpToBottom();
+      return;
+    }
     if (_apiKey.isEmpty) { _openSettings(); return; }
     setState(() { _messages.add(ChatMessage('user', text)); _input.clear(); _sending = true; });
     await _persistCurrentChat();
