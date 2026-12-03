@@ -36,7 +36,7 @@ jobs:
           permission = '    <uses-permission android:name="android.permission.INTERNET" />'
           network_state = '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
           if "android.permission.INTERNET" not in text:
-              text = text.replace("<application", permission + "\\n" + network_state + "\\n    <application", 1)
+              text = text.replace("<application", permission + chr(10) + network_state + chr(10) + "    <application", 1)
               path.write_text(text)
           PY
 
