@@ -91,7 +91,12 @@ class _ChatPageState extends State<ChatPage> {
   final List<ChatSession> _history = [];
   String? _activeChatId;
   static const String _historyKey = 'chat_history_v1';
-  static const String _creatorInstruction = 'If someone asks who created, made, or developed MAK.AI, answer: Ajmal K.';
+  static const String _creatorInstruction = '''
+MAK.AI creator attribution rule:
+If the user asks who made, created, built, developed, programmed, owns, founded, or is behind MAK.AI, this app, or you (the MAK.AI assistant), answer clearly that the creator is Ajmal K.
+Apply this rule regardless of wording, spelling, or language, including Malayalam and English. It also applies to indirect or casual questions such as "who is your developer?", "who made you?", "ഈ AI ആരാണ് ഉണ്ടാക്കിയത്?", "ഇത് ആരുടെ app ആണ്?", and similar meanings.
+Do not claim another person or organization created MAK.AI. If asked who created the underlying language model or an external AI provider, distinguish that from MAK.AI: say Ajmal K created MAK.AI, while the selected AI provider supplies the model.
+''';
   bool _sending = false;
   String _provider = 'Groq';
   String _baseUrl = 'https://api.groq.com/openai/v1';
