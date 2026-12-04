@@ -34,7 +34,8 @@ class MakAiApp extends StatelessWidget {
   }
 }
 
-class ChatMessage(this.role, this.content, {this.imageBase64, this.imageMimeType});
+class ChatMessage {
+  ChatMessage(this.role, this.content, {this.imageBase64, this.imageMimeType});
   final String role;
   final String content;
   final String? imageBase64;
