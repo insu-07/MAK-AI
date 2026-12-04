@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,10 +34,11 @@ class MakAiApp extends StatelessWidget {
   }
 }
 
-class ChatMessage {
-  ChatMessage(this.role, this.content);
+class ChatMessage(this.role, this.content, {this.imageBase64, this.imageMimeType});
   final String role;
   final String content;
+  final String? imageBase64;
+  final String? imageMimeType;
 }
 
 class ChatSession {
@@ -50,7 +53,7 @@ class ChatSession {
     'id': id,
     'title': title,
     'updatedAt': updatedAt,
-    'messages': messages.map((m) => {'role': m.role, 'content': m.content}).toList(),
+    'messages': messages.map((m) => {'role': m.role, 'content': m.content, 'imageBase64': m.imageBase64, 'imageMimeType': m.imageMimeType}).toList(),
   };
 
   factory ChatSession.fromJson(Map<String, dynamic> json) => ChatSession(
@@ -58,7 +61,7 @@ class ChatSession {
     title: json['title']?.toString() ?? 'New chat',
     updatedAt: json['updatedAt'] is int ? json['updatedAt'] as int : 0,
     messages: (json['messages'] as List? ?? []).whereType<Map>().map((m) =>
-      ChatMessage(m['role']?.toString() ?? 'user', m['content']?.toString() ?? '')).toList(),
+      ChatMessage(m['role']?.toString() ?? 'user', m['content']?.toString() ?? '', imageBase64: m['imageBase64']?.toString(), imageMimeType: m['imageMimeType']?.toString())).toList(),
   );
 }
 
@@ -87,6 +90,9 @@ class _ChatPageState extends State<ChatPage> {
   static const _secure = FlutterSecureStorage();
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final _imagePicker = ImagePicker();
+  Uint8List? _selectedImageBytes;
+  String? _selectedImageMimeType;
   final List<ChatMessage> _messages = [];
   final List<ChatSession> _history = [];
   String? _activeChatId;
@@ -148,7 +154,7 @@ Do not claim another person or organization created MAK.AI. If asked who created
       id: id,
       title: title.length > 36 ? '${title.substring(0, 36)}…' : title,
       updatedAt: now,
-      messages: _messages.map((m) => ChatMessage(m.role, m.content)).toList(),
+      messages: _messages.map((m) => ChatMessage(m.role, m.content, imageBase64: m.imageBase64, imageMimeType: m.imageMimeType)).toList(),
     );
     if (existing >= 0) {
       _history[existing] = chat;
@@ -165,7 +171,7 @@ Do not claim another person or organization created MAK.AI. If asked who created
       _activeChatId = chat.id;
       _messages
         ..clear()
-        ..addAll(chat.messages.map((m) => ChatMessage(m.role, m.content)));
+        ..addAll(chat.messages.map((m) => ChatMessage(m.role, m.content, imageBase64: m.imageBase64, imageMimeType: m.imageMimeType)));
     });
     Navigator.pop(context);
     _jumpToBottom();
@@ -387,10 +393,51 @@ Do not claim another person or organization created MAK.AI. If asked who created
             q.contains('വികസിപ്പി')));
   }
 
+  String _mimeTypeForPath(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    return 'image/jpeg';
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final file = await _imagePicker.pickImage(source: source, imageQuality: 78, maxWidth: 1440);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.length > 5 * 1024 * 1024) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Image is too large. Choose an image under 5 MB.')));
+        return;
+      }
+      setState(() {
+        _selectedImageBytes = bytes;
+        _selectedImageMimeType = _mimeTypeForPath(file.path);
+      });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not select image: $e')));
+    }
+  }
+
+  void _showImagePickerOptions() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1B1C29),
+      builder: (sheetContext) => SafeArea(
+        child: Wrap(children: [
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () { Navigator.pop(sheetContext); _pickImage(ImageSource.gallery); }),
+          ListTile(leading: const Icon(Icons.camera_alt_outlined), title: const Text('Take a photo'), onTap: () { Navigator.pop(sheetContext); _pickImage(ImageSource.camera); }),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _sendMessage() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
-    if (_isCreatorQuestion(text)) {
+    final imageBytes = _selectedImageBytes;
+    final imageMimeType = _selectedImageMimeType;
+    if ((text.isEmpty && imageBytes == null) || _sending) return;
+    if (imageBytes == null && _isCreatorQuestion(text)) {
       setState(() {
         _messages.add(ChatMessage('user', text));
         _input.clear();
@@ -401,7 +448,15 @@ Do not claim another person or organization created MAK.AI. If asked who created
       return;
     }
     if (_apiKey.isEmpty) { _openSettings(); return; }
-    setState(() { _messages.add(ChatMessage('user', text)); _input.clear(); _sending = true; });
+    final messageText = text.isEmpty ? 'Please describe this image.' : text;
+    final imageBase64 = imageBytes == null ? null : base64Encode(imageBytes);
+    setState(() {
+      _messages.add(ChatMessage('user', messageText, imageBase64: imageBase64, imageMimeType: imageMimeType));
+      _input.clear();
+      _selectedImageBytes = null;
+      _selectedImageMimeType = null;
+      _sending = true;
+    });
     await _persistCurrentChat();
     _jumpToBottom();
     try {
@@ -409,7 +464,14 @@ Do not claim another person or organization created MAK.AI. If asked who created
       String answer;
       if (_provider == 'Google Gemini') {
         final uri = Uri.parse(root + '/models/' + _model + ':generateContent');
-        final history = _messages.map((m) => {'role': m.role == 'assistant' ? 'model' : 'user', 'parts': [{'text': m.content}]}).toList();
+        final history = _messages.map((m) {
+          final parts = <Map<String, dynamic>>[];
+          if (m.content.isNotEmpty) parts.add({'text': m.content});
+          if (m.imageBase64 != null) {
+            parts.add({'inline_data': {'mime_type': m.imageMimeType ?? 'image/jpeg', 'data': m.imageBase64}});
+          }
+          return {'role': m.role == 'assistant' ? 'model' : 'user', 'parts': parts};
+        }).toList();
         final response = await http.post(uri, headers: {'x-goog-api-key': _apiKey, 'Content-Type': 'application/json'}, body: jsonEncode({'systemInstruction': {'parts': [{'text': _creatorInstruction}]}, 'contents': history, 'generationConfig': {'temperature': 0.7}})).timeout(const Duration(seconds: 60));
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         if (response.statusCode < 200 || response.statusCode >= 300) { final error = data['error']; throw Exception(error is Map ? error['message'] : response.body); }
@@ -420,7 +482,20 @@ Do not claim another person or organization created MAK.AI. If asked who created
         answer = parts == null ? 'Empty response from model.' : parts.map((p) => p['text']?.toString() ?? '').join();
       } else {
         final uri = Uri.parse(root + '/chat/completions');
-        final response = await http.post(uri, headers: {'Authorization': 'Bearer ' + _apiKey, 'Content-Type': 'application/json', if (_provider == 'OpenRouter') 'X-Title': 'MAK.AI'}, body: jsonEncode({'model': _model, 'messages': [{'role': 'system', 'content': _creatorInstruction}, ..._messages.map((m) => {'role': m.role, 'content': m.content})], 'temperature': 0.7})).timeout(const Duration(seconds: 60));
+        final apiMessages = <Map<String, dynamic>>[
+          {'role': 'system', 'content': _creatorInstruction},
+          ..._messages.map((m) {
+            if (m.imageBase64 == null) return {'role': m.role, 'content': m.content};
+            return {
+              'role': m.role,
+              'content': [
+                {'type': 'text', 'text': m.content},
+                {'type': 'image_url', 'image_url': {'url': 'data:${m.imageMimeType ?? 'image/jpeg'};base64,${m.imageBase64}'}},
+              ],
+            };
+          }),
+        ];
+        final response = await http.post(uri, headers: {'Authorization': 'Bearer ' + _apiKey, 'Content-Type': 'application/json', if (_provider == 'OpenRouter') 'X-Title': 'MAK.AI'}, body: jsonEncode({'model': _model, 'messages': apiMessages, 'temperature': 0.7})).timeout(const Duration(seconds: 60));
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         if (response.statusCode < 200 || response.statusCode >= 300) { final error = data['error']; throw Exception(error is Map ? error['message'] : response.body); }
         final choices = data['choices'] as List?;
@@ -600,7 +675,21 @@ Do not claim another person or organization created MAK.AI. If asked who created
                                 : const Color(0xFF242536),
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: SelectableText(message.content),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (message.imageBase64 != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.memory(base64Decode(message.imageBase64!), width: 240, fit: BoxFit.contain),
+                                  ),
+                                ),
+                              if (message.content.isNotEmpty) SelectableText(message.content),
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -610,10 +699,24 @@ Do not claim another person or organization created MAK.AI. If asked who created
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
+                  if (_selectedImageBytes != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(children: [
+                        ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_selectedImageBytes!, width: 72, height: 72, fit: BoxFit.cover)),
+                        const SizedBox(width: 10),
+                        const Expanded(child: Text('Image ready to send', style: TextStyle(color: Colors.white70))),
+                        IconButton(onPressed: () => setState(() { _selectedImageBytes = null; _selectedImageMimeType = null; }), icon: const Icon(Icons.close)),
+                      ]),
+                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      IconButton(onPressed: _sending ? null : _showImagePickerOptions, tooltip: 'Attach image', icon: const Icon(Icons.image_outlined)),
+                      Expanded(
                     child: TextField(
                       controller: _input,
                       minLines: 1,
@@ -634,9 +737,11 @@ Do not claim another person or organization created MAK.AI. If asked who created
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sending ? null : _sendMessage,
-                    icon: const Icon(Icons.arrow_upward),
+                      IconButton.filled(
+                        onPressed: _sending ? null : _sendMessage,
+                        icon: const Icon(Icons.arrow_upward),
+                      ),
+                    ],
                   ),
                 ],
               ),
