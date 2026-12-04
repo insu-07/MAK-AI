@@ -42,7 +42,7 @@ jobs:
 
           # Work around an Android Lint crash in the image_picker Android plugin
           # during release builds. This disables only the failing vital-lint task.
-          gradle = Path("android/build.gradle")
+          gradle = Path("android/build.gradle.kts")
           gradle.write_text(gradle.read_text() + """
 
           subprojects {
