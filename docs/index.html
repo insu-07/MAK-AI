@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090910">
+  <title>MAK.AI — Download</title>
+  <meta name="description" content="Download MAK.AI for Android, a multi-provider AI chat app.">
+  <style>
+    :root{color-scheme:dark;--bg:#090910;--panel:#141421;--muted:#aaa8bf;--accent:#c8b9ff;--line:#302b45}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#292044 0,transparent 48%),var(--bg);color:#f7f5ff;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;place-items:center;padding:28px}
+    main{width:min(100%,720px);text-align:center}.logo{display:inline-grid;place-items:center;width:76px;height:76px;border-radius:24px;background:linear-gradient(145deg,#d8ceff,#8c72e9);color:#171126;font-size:38px;box-shadow:0 12px 50px #9c82ff35}
+    h1{font-size:clamp(2.5rem,9vw,4.5rem);letter-spacing:-.06em;line-height:1.05;margin:20px 0 8px}h1 span{color:var(--accent)}
+    .lead{color:var(--muted);max-width:530px;margin:0 auto 28px}
+    .card{background:#141421dd;border:1px solid var(--line);border-radius:24px;padding:clamp(22px,5vw,36px);box-shadow:0 24px 80px #0006}
+    .download{display:inline-flex;align-items:center;justify-content:center;gap:10px;width:100%;max-width:360px;padding:16px 22px;border-radius:14px;background:var(--accent);color:#1b1530;text-decoration:none;font-weight:800;font-size:17px;transition:transform .15s,filter .15s}
+    .download:hover{transform:translateY(-2px);filter:brightness(1.06)}
+    .meta{font-size:13px;color:var(--muted);margin:12px 0 0}
+    .features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:24px 0;text-align:left}
+    .feature{padding:15px;border:1px solid var(--line);border-radius:14px;background:#ffffff05}.feature b{display:block}.feature small{color:var(--muted)}
+    .privacy{font-size:13px;color:var(--muted);text-align:left;border-top:1px solid var(--line);padding-top:18px;margin-top:22px}
+    footer{color:#858198;font-size:13px;margin-top:22px}footer a,.privacy a{color:var(--accent)}
+    @media(max-width:480px){.features{grid-template-columns:1fr}.card{padding:22px}}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="logo" aria-hidden="true">✦</div>
+    <h1>MAK<span>.AI</span></h1>
+    <p class="lead">Your AI chat space. Choose a supported provider, connect your API, and chat from one app.</p>
+    <section class="card" aria-label="Download MAK.AI">
+      <h2>MAK.AI for Android</h2>
+      <p class="lead">Get the latest Android release.</p>
+      <a class="download" href="https://github.com/insu-07/MAK-AI/releases/latest/download/app-release.apk">↓ &nbsp; Download APK</a>
+      <p class="meta">Android APK · Version 1.0.0 · Latest release</p>
+      <div class="features">
+        <div class="feature"><b>Multiple providers</b><small>Groq, Google Gemini, OpenRouter and Custom API</small></div>
+        <div class="feature"><b>Your API settings</b><small>Configure a compatible API endpoint and model</small></div>
+        <div class="feature"><b>Secure key storage</b><small>Uses secure storage on the device for API keys</small></div>
+        <div class="feature"><b>Open source project</b><small>View the project source on GitHub</small></div>
+      </div>
+      <div class="privacy">Privacy note: Your prompts are sent to the AI provider you configure. Data handling depends on that provider's terms and settings. Review the provider's privacy policy before sending sensitive information. Never share your API key.</div>
+    </section>
+    <footer>MAK.AI · <a href="https://github.com/insu-07/MAK-AI">GitHub source</a> · Built with Flutter</footer>
+  </main>
+</body>
+</html>
